@@ -1,14 +1,17 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 import re
 import time
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import requests
 
 from src.discord.webhook import enviar_alerta_discord
 from src.steam.parser import carregar_jogos
 from src.storage.github_sync import ler_historico_github, salvar_historico_github
 
-FUSO_BR = ZoneInfo("America/Sao_Paulo")
+try:
+    FUSO_BR = ZoneInfo("America/Sao_Paulo")
+except ZoneInfoNotFoundError:
+    FUSO_BR = timezone(timedelta(hours=-3))
 TAMANHO_LOTE = 50
 
 MESES_PT = {

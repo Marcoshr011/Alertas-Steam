@@ -1,6 +1,11 @@
 import os
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+RAIZ_PROJETO = os.path.dirname(os.path.abspath(__file__))
+if RAIZ_PROJETO not in sys.path:
+    sys.path.insert(0, RAIZ_PROJETO)
 
 from src.discord.commands import bot
 

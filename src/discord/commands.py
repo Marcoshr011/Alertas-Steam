@@ -1,8 +1,8 @@
 import asyncio
 import math
 import os
-from datetime import time as dt_time
-from zoneinfo import ZoneInfo
+from datetime import time as dt_time, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import discord
 from discord import app_commands
@@ -24,7 +24,10 @@ from src.steam.parser import (
 )
 from src.storage.github_sync import ler_jogos_github, salvar_jogos_github
 
-FUSO_STEAM = ZoneInfo("America/Los_Angeles")
+try:
+    FUSO_STEAM = ZoneInfo("America/Los_Angeles")
+except ZoneInfoNotFoundError:
+    FUSO_STEAM = timezone(timedelta(hours=-8))
 HORARIO_ATUALIZACAO_STEAM = dt_time(hour=10, minute=5, tzinfo=FUSO_STEAM)
 ITENS_POR_PAGINA = 12
 COR_STEAM = 0x66C0F4
