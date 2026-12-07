@@ -34,7 +34,7 @@ def executar_verificacao():
             jogos = parsear_jogos(conteudo.splitlines())
         except Exception as e:
             print(f"Aviso: falha ao ler jogos.txt do GitHub, usando arquivo local: {e}")
-    verificar_precos(jogos)
+    return verificar_precos(jogos)
 
 
 @tree.command(name="steam-lista", description="Mostra os jogos monitorados no jogos.txt")
@@ -160,8 +160,8 @@ async def cmd_preco(interaction: discord.Interaction, jogo: str):
 async def cmd_verificar(interaction: discord.Interaction):
     await interaction.response.defer()
     try:
-        await asyncio.to_thread(executar_verificacao)
-        await interaction.followup.send("Verificação de preços concluída.")
+        alertas = await asyncio.to_thread(executar_verificacao)
+        await interaction.followup.send(f"Verificação de preços concluída ({alertas} alerta(s) enviado(s)).")
     except Exception as e:
         await interaction.followup.send(f"Erro ao executar verificação: `{e}`")
 
