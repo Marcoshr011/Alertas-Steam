@@ -1,9 +1,6 @@
 name: Vigiar Preços Steam
 
 on:
-  schedule:
-    # Roda todos os dias às 14:15 (horário de Brasília)
-    - cron: '15 17 * * *'
   workflow_dispatch: # Cria um botão para vocês rodarem na hora quando quiserem
 
 jobs:
@@ -24,4 +21,4 @@ jobs:
       - name: Executar monitor de preços
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: python alerta_discord.py
+        run: python -m src.steam.api
