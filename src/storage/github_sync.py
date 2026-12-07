@@ -4,7 +4,11 @@ import os
 import requests
 
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN")
-REPO = os.environ.get("GITHUB_REPO", "Marcoshr011/Alertas-Steam")
+REPO = (
+    os.environ.get("GITHUB_REPO")
+    or os.environ.get("GITHUB_REPOSITORY")
+    or "Marcoshr011/Alertas-Steam"
+)
 ARQUIVO = "jogos.txt"
 ARQUIVO_HISTORICO = "historico.json"
 

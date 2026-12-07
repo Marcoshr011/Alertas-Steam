@@ -1,12 +1,9 @@
 import asyncio
 import math
 import os
-from datetime import time as dt_time, timedelta, timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import discord
 from discord import app_commands
-from discord.ext import tasks
 
 from src.steam.api import (
     buscar_fim_promocao,
@@ -24,11 +21,6 @@ from src.steam.parser import (
 )
 from src.storage.github_sync import ler_jogos_github, salvar_jogos_github
 
-try:
-    FUSO_STEAM = ZoneInfo("America/Los_Angeles")
-except ZoneInfoNotFoundError:
-    FUSO_STEAM = timezone(timedelta(hours=-8))
-HORARIO_ATUALIZACAO_STEAM = dt_time(hour=10, minute=5, tzinfo=FUSO_STEAM)
 ITENS_POR_PAGINA = 12
 COR_STEAM = 0x66C0F4
 COR_SUCESSO = 0x2ECC71
@@ -370,18 +362,7 @@ async def cmd_verificar(interaction: discord.Interaction):
         await interaction.followup.send(embed=_criar_embed_erro("Erro ao executar verificação", f"`{e}`"))
 
 
-@tasks.loop(time=HORARIO_ATUALIZACAO_STEAM)
-async def verificar_precos_agendado():
-    print("Iniciando verificação agendada de preços na Steam...")
-    try:
-        await asyncio.to_thread(executar_verificacao)
-    except Exception as e:
-        print(f"Erro na verificação agendada: {e}")
-
-
 @bot.event
 async def on_ready():
     await tree.sync()
-    if not verificar_precos_agendado.is_running():
-        verificar_precos_agendado.start()
     print(f"Bot conectado como {bot.user}")
