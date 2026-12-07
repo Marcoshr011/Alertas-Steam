@@ -1,11 +1,17 @@
+import asyncio
 import os
 import re
 import base64
 import threading
+from datetime import time as dt_time
 from http.server import HTTPServer, BaseHTTPRequestHandler
+from zoneinfo import ZoneInfo
 import requests
 import discord
 from discord import app_commands
+from discord.ext import tasks
+
+from alerta_discord import parsear_jogos, verificar_precos
 
 DISCORD_TOKEN = os.environ.get("DISCORD_BOT_TOKEN")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN")
@@ -97,9 +103,32 @@ async def cmd_remover(interaction: discord.Interaction, jogo: str):
     except Exception as e:
         await interaction.followup.send(f"Erro ao atualizar no GitHub: `{e}`")
 
+FUSO_STEAM = ZoneInfo("America/Los_Angeles")
+HORARIO_ATUALIZACAO_STEAM = dt_time(hour=10, minute=5, tzinfo=FUSO_STEAM)
+
+def executar_verificacao():
+    jogos = None
+    if GITHUB_TOKEN:
+        try:
+            conteudo, _ = ler_jogos_github()
+            jogos = parsear_jogos(conteudo.splitlines())
+        except Exception as e:
+            print(f"Aviso: falha ao ler jogos.txt do GitHub, usando arquivo local: {e}")
+    verificar_precos(jogos)
+
+@tasks.loop(time=HORARIO_ATUALIZACAO_STEAM)
+async def verificar_precos_agendado():
+    print("Iniciando verificação agendada de preços na Steam...")
+    try:
+        await asyncio.to_thread(executar_verificacao)
+    except Exception as e:
+        print(f"Erro na verificação agendada: {e}")
+
 @bot.event
 async def on_ready():
     await tree.sync()
+    if not verificar_precos_agendado.is_running():
+        verificar_precos_agendado.start()
     print(f"Bot conectado como {bot.user}")
 
 class HealthHandler(BaseHTTPRequestHandler):

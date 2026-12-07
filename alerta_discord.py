@@ -6,24 +6,28 @@ import requests
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL")
 
 
-def carregar_jogos(caminho="jogos.txt"):
+def parsear_jogos(linhas):
     jogos = {}
+    for linha in linhas:
+        linha = linha.split("#")[0].strip()
+        if not linha:
+            continue
+        if "=" in linha:
+            app_id, preco = linha.split("=", 1)
+            try:
+                jogos[app_id.strip()] = float(preco.strip().replace(",", "."))
+            except ValueError:
+                print(f"Linha ignorada (preço inválido): {linha}")
+    return jogos
+
+
+def carregar_jogos(caminho="jogos.txt"):
     if not os.path.exists(caminho):
         print(f"Arquivo {caminho} não encontrado.")
-        return jogos
+        return {}
 
     with open(caminho, "r", encoding="utf-8") as f:
-        for linha in f:
-            linha = linha.split("#")[0].strip()
-            if not linha:
-                continue
-            if "=" in linha:
-                app_id, preco = linha.split("=", 1)
-                try:
-                    jogos[app_id.strip()] = float(preco.strip().replace(",", "."))
-                except ValueError:
-                    print(f"Linha ignorada (preço inválido): {linha}")
-    return jogos
+        return parsear_jogos(f)
 
 
 def buscar_fim_promocao(app_id):
@@ -82,8 +86,9 @@ def enviar_alerta_discord(nome, tipo, preco_original, preco_final, desconto, app
         print(f"Erro no envio para o Discord ({nome}): {e}")
 
 
-def verificar_precos():
-    jogos = carregar_jogos()
+def verificar_precos(jogos=None):
+    if jogos is None:
+        jogos = carregar_jogos()
     if not jogos:
         print("Nenhum jogo válido encontrado em jogos.txt.")
         return
