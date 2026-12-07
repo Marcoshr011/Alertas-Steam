@@ -4,7 +4,17 @@ import requests
 WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL")
 
 
-def enviar_alerta_discord(nome, tipo, preco_original, preco_final, desconto, app_id, imagem, validade):
+def enviar_alerta_discord(
+    nome,
+    tipo,
+    preco_original,
+    preco_final,
+    desconto,
+    app_id,
+    imagem,
+    validade,
+    destaque="",
+):
     webhook_url = os.environ.get("DISCORD_WEBHOOK_URL") or WEBHOOK_URL
     if not webhook_url:
         print("ERRO: DISCORD_WEBHOOK_URL não configurada.")
@@ -15,13 +25,15 @@ def enviar_alerta_discord(nome, tipo, preco_original, preco_final, desconto, app
     cor_embed = 0x9B59B6 if is_dlc else 0x2ECC71
     url_loja = f"https://store.steampowered.com/app/{app_id}/"
     url_curta = f"https://s.team/a/{app_id}"
+    descricao_links = f"🛒 **[Abrir página de compra na Steam]({url_loja})** • 📱 **[Link rápido App]({url_curta})**"
+    descricao = f"**{destaque}**\n\n{descricao_links}" if destaque else descricao_links
 
     payload = {
         "embeds": [
             {
                 "title": f"{titulo_tipo} {nome}",
                 "url": url_loja,
-                "description": f"🛒 **[Abrir página de compra na Steam]({url_loja})** • 📱 **[Link rápido App]({url_curta})**",
+                "description": descricao,
                 "color": cor_embed,
                 "thumbnail": {"url": imagem},
                 "fields": [

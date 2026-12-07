@@ -1,9 +1,43 @@
+from datetime import date, datetime, timedelta
 import re
 import time
+from zoneinfo import ZoneInfo
 import requests
 
 from src.discord.webhook import enviar_alerta_discord
 from src.steam.parser import carregar_jogos
+from src.storage.github_sync import ler_historico_github, salvar_historico_github
+
+FUSO_BR = ZoneInfo("America/Sao_Paulo")
+TAMANHO_LOTE = 50
+
+MESES_PT = {
+    "janeiro": 1,
+    "jan": 1,
+    "fevereiro": 2,
+    "fev": 2,
+    "março": 3,
+    "marco": 3,
+    "mar": 3,
+    "abril": 4,
+    "abr": 4,
+    "maio": 5,
+    "mai": 5,
+    "junho": 6,
+    "jun": 6,
+    "julho": 7,
+    "jul": 7,
+    "agosto": 8,
+    "ago": 8,
+    "setembro": 9,
+    "set": 9,
+    "outubro": 10,
+    "out": 10,
+    "novembro": 11,
+    "nov": 11,
+    "dezembro": 12,
+    "dez": 12,
+}
 
 
 def consultar_appdetails(app_id, tentativas=2):
@@ -35,7 +69,34 @@ def buscar_nome_jogo(app_id):
     return ""
 
 
-def buscar_fim_promocao(app_id):
+def converter_validade_para_iso(texto: str, referencia: datetime | None = None) -> str | None:
+    agora = referencia or datetime.now(FUSO_BR)
+    hoje = agora.date()
+
+    match_hora = re.search(r"Termina em\s+(\d+):(\d{2}):(\d{2})", texto, re.IGNORECASE)
+    if match_hora:
+        horas = int(match_hora.group(1))
+        minutos = int(match_hora.group(2))
+        segundos = int(match_hora.group(3))
+        data_exp = (agora + timedelta(hours=horas, minutes=minutos, seconds=segundos)).date()
+        return data_exp.isoformat()
+
+    match_data = re.search(r"(\d{1,2})\s*(?:de\s+|/)([a-zA-ZçÇ]+)\.?", texto, re.IGNORECASE)
+    if match_data:
+        dia = int(match_data.group(1))
+        mes_str = match_data.group(2).lower()
+        mes = MESES_PT.get(mes_str)
+        if mes:
+            ano = hoje.year + 1 if mes < hoje.month else hoje.year
+            try:
+                return date(ano, mes, dia).isoformat()
+            except ValueError:
+                return None
+
+    return None
+
+
+def buscar_fim_promocao(app_id) -> tuple[str, str | None]:
     url_loja = f"https://store.steampowered.com/app/{app_id}/?l=brazilian"
     headers = {"Accept-Language": "pt-BR,pt;q=0.9"}
     try:
@@ -45,13 +106,11 @@ def buscar_fim_promocao(app_id):
             resp.text,
         )
         if match:
-            return match.group(1).strip()
+            texto = match.group(1).strip()
+            return texto, converter_validade_para_iso(texto)
     except Exception:
         pass
-    return "Prazo não informado pela loja"
-
-
-TAMANHO_LOTE = 50
+    return "Prazo não informado pela loja", None
 
 
 def consultar_precos_em_lote(app_ids: list[str], tentativas=2) -> dict:
@@ -105,33 +164,81 @@ def consultar_precos_em_lote(app_ids: list[str], tentativas=2) -> dict:
     return precos
 
 
-def verificar_precos(jogos=None):
+def _esta_na_reta_final(expira_em: str | None, data_hoje: date) -> bool:
+    if not expira_em:
+        return False
+    try:
+        data_expiracao = date.fromisoformat(expira_em)
+        return (data_expiracao - data_hoje).days <= 3
+    except ValueError:
+        return False
+
+
+def verificar_precos(jogos=None) -> dict:
     if jogos is None:
         jogos = carregar_jogos()
     if not jogos:
         print("Nenhum jogo válido encontrado em jogos.txt.")
-        return 0
+        return {"verificados": 0, "em_promocao": 0, "alertas_enviados": 0}
+
+    try:
+        historico, sha_historico = ler_historico_github()
+    except Exception as e:
+        print(f"Aviso: falha ao ler histórico no GitHub, iniciando vazio: {e}")
+        historico, sha_historico = {}, None
+
+    historico_alterado = False
+    data_hoje = datetime.now(FUSO_BR).date()
 
     precos = consultar_precos_em_lote(list(jogos.keys()))
-    em_promocao = []
+
+    for app_id_hist in list(historico.keys()):
+        dados_preco_hist = precos.get(str(app_id_hist))
+        if dados_preco_hist and dados_preco_hist["desconto"] == 0:
+            del historico[app_id_hist]
+            historico_alterado = True
+            print(f"ID {app_id_hist} removido do histórico (promoção encerrada).")
+
+    em_promocao_alvo = 0
+    para_alertar = []
 
     for app_id, preco_alvo in jogos.items():
-        dados_preco = precos.get(str(app_id))
+        app_id_str = str(app_id)
+        dados_preco = precos.get(app_id_str)
         if not dados_preco:
-            print(f"ID {app_id}: gratuito, indisponível ou sem preço disponível.")
+            print(f"ID {app_id_str}: gratuito, indisponível ou sem preço disponível.")
             continue
 
         preco_final = dados_preco["preco_final"]
         preco_original = dados_preco["preco_original"]
         desconto = dados_preco["desconto"]
 
-        print(f"App {app_id} | Atual: R$ {preco_final:.2f} | Alvo: R$ {preco_alvo:.2f} | Desconto: {desconto}%")
+        print(f"App {app_id_str} | Atual: R$ {preco_final:.2f} | Alvo: R$ {preco_alvo:.2f} | Desconto: {desconto}%")
 
         if desconto > 0 and preco_final <= preco_alvo:
-            em_promocao.append((str(app_id), preco_original, preco_final, desconto))
+            em_promocao_alvo += 1
+            registro = historico.get(app_id_str)
+
+            nova_oferta = registro is None
+            queda_preco = registro is not None and preco_final < registro.get("preco", float("inf"))
+            reta_final = registro is not None and _esta_na_reta_final(registro.get("expira_em"), data_hoje)
+
+            if not (nova_oferta or queda_preco or reta_final):
+                print(f"App {app_id_str} já alertado anteriormente (sem queda de preço e fora da reta final).")
+                continue
+
+            destaques = []
+            if queda_preco:
+                destaques.append("📉 Nova queda de preço!")
+            if reta_final:
+                destaques.append("⏰ Últimos dias da oferta (reta final)!")
+
+            para_alertar.append(
+                (app_id_str, preco_original, preco_final, desconto, " • ".join(destaques))
+            )
 
     alertas_enviados = 0
-    for idx, (app_id, preco_original, preco_final, desconto) in enumerate(em_promocao):
+    for idx, (app_id, preco_original, preco_final, desconto, destaque) in enumerate(para_alertar):
         try:
             info = consultar_appdetails(app_id)
             if not info:
@@ -141,17 +248,45 @@ def verificar_precos(jogos=None):
             nome = info.get("name", f"App {app_id}")
             tipo = info.get("type", "game")
             imagem = info.get("header_image", "")
-            validade = buscar_fim_promocao(app_id)
+            validade_texto, data_iso = buscar_fim_promocao(app_id)
 
-            enviar_alerta_discord(nome, tipo, preco_original, preco_final, desconto, app_id, imagem, validade)
+            if not destaque and _esta_na_reta_final(data_iso, data_hoje):
+                destaque = "⏰ Últimos dias da oferta (reta final)!"
+
+            enviar_alerta_discord(
+                nome,
+                tipo,
+                preco_original,
+                preco_final,
+                desconto,
+                app_id,
+                imagem,
+                validade_texto,
+                destaque=destaque,
+            )
+            historico[app_id] = {
+                "preco": preco_final,
+                "expira_em": data_iso,
+            }
+            historico_alterado = True
             alertas_enviados += 1
         except Exception as e:
             print(f"Erro ao consultar detalhes de {app_id}: {e}")
 
-        if idx < len(em_promocao) - 1:
+        if idx < len(para_alertar) - 1:
             time.sleep(1.0)
 
-    return alertas_enviados
+    if historico_alterado:
+        try:
+            salvar_historico_github(historico, sha_historico)
+        except Exception as e:
+            print(f"Aviso: falha ao salvar historico.json: {e}")
+
+    return {
+        "verificados": len(jogos),
+        "em_promocao": em_promocao_alvo,
+        "alertas_enviados": alertas_enviados,
+    }
 
 
 if __name__ == "__main__":
