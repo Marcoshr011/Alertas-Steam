@@ -18,3 +18,6 @@
 427410 = 60.00 #Abiotic Factor
 3164500 = 37.00 #Schudle jogo da droga
 3345950 = 20.00 #Capote
+427410 = 100.00 #Abiotic
+1478500 = 40.00 #BigWalk
+327030 = 35.00 #Warms WMD
